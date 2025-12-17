@@ -1,69 +1,70 @@
 package com.example.demo.controller;
 
+import com.example.demo.dto.UserResponseDto;
 import com.example.demo.model.User;
 import com.example.demo.service.UserService;
-import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
     
-    @Autowired
-    private UserService userService;
+    private final UserService userService;
     
-    // Issue #8: Exposing sensitive data - returns passwords
-    @GetMapping
-    public ResponseEntity<List<User>> getAllUsers() {
-        List<User> users = userService.getAllUsers();
-        return ResponseEntity.ok(users);
+    public UserController(UserService userService) {
+        this.userService = userService;
     }
     
-    // Issue #9: NullPointerException - no null check
-    @GetMapping("/{id}")
-    public ResponseEntity<Map<String, Object>> getUserById(@PathVariable String id) {
-        User user = userService.getUserById(id).orElse(null);
-        
-        // NPE: accessing user properties without null check
-        Map<String, Object> response = new HashMap<>();
-        response.put("id", user.getId());
-        response.put("username", user.getUsername());
-        response.put("email", user.getEmail());
-        // NPE: profile might be null
-        response.put("bio", user.getProfile().getBio());
-        response.put("picture", user.getProfile().getPicture());
-        
+    @GetMapping
+    public ResponseEntity<List<UserResponseDto>> getAllUsers() {
+        List<User> users = userService.getAllUsers();
+        List<UserResponseDto> response = users.stream()
+                .map(UserResponseDto::fromUser)
+                .collect(Collectors.toList());
         return ResponseEntity.ok(response);
     }
     
-    // Issue #10: NoSQL injection through search
+    @GetMapping("/{id}")
+    public ResponseEntity<UserResponseDto> getUserById(@PathVariable String id) {
+        return userService.getUserById(id)
+                .map(user -> ResponseEntity.ok(UserResponseDto.fromUser(user)))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+    
     @GetMapping("/search")
-    public ResponseEntity<List<User>> searchUsers(@RequestParam String username) {
-        // Using unsafe search method that's vulnerable to NoSQL injection
+    public ResponseEntity<List<UserResponseDto>> searchUsers(@RequestParam String username) {
         List<User> users = userService.searchUsersByUsername(username);
-        return ResponseEntity.ok(users);
+        List<UserResponseDto> response = users.stream()
+                .map(UserResponseDto::fromUser)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(response);
     }
     
-    // Issue #11: No input validation
     @PostMapping
-    public ResponseEntity<User> createUser(@RequestBody User user) {
-        // No validation - accepting any input including null fields
+    public ResponseEntity<UserResponseDto> createUser(@Valid @RequestBody User user) {
         User created = userService.createUser(user);
-        return ResponseEntity.ok(created);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(UserResponseDto.fromUser(created));
     }
     
-    // Issue #12: No authentication/authorization
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, String>> deleteUser(@PathVariable String id) {
-        // Anyone can delete any user - no security check
-        userService.deleteUser(id);
-        Map<String, String> response = new HashMap<>();
-        response.put("message", "User deleted");
-        return ResponseEntity.ok(response);
+        boolean deleted = userService.deleteUser(id);
+        
+        if (deleted) {
+            Map<String, String> response = new HashMap<>();
+            response.put("message", "User deleted successfully");
+            return ResponseEntity.ok(response);
+        } else {
+            return ResponseEntity.notFound().build();
+        }
     }
 }

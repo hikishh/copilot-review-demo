@@ -10,32 +10,48 @@ import java.util.Optional;
 @Service
 public class UserService {
     
-    // Issue #2: Missing dependency injection - field not autowired
-    private UserRepository userRepository;
+    private final UserRepository userRepository;
     
-    // Issue #3: No constructor for dependency injection
+    public UserService(UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
     
     public List<User> getAllUsers() {
         return userRepository.findAll();
     }
     
     public Optional<User> getUserById(String id) {
+        if (id == null || id.trim().isEmpty()) {
+            return Optional.empty();
+        }
         return userRepository.findById(id);
     }
     
     public User createUser(User user) {
-        // Issue #4: No input validation
-        // Accepting null or invalid users without checks
+        if (user == null) {
+            throw new IllegalArgumentException("User must not be null");
+        }
         return userRepository.save(user);
     }
     
     public List<User> searchUsersByUsername(String username) {
-        // Issue #5: Using unsafe query method
-        return userRepository.findByUsernameUnsafe(username);
+        if (username == null || username.trim().isEmpty()) {
+            return List.of();
+        }
+        // Use safe query method
+        return userRepository.findByUsername(username);
     }
     
-    public void deleteUser(String id) {
-        // Issue #6: No existence check before deletion
-        userRepository.deleteById(id);
+    public boolean deleteUser(String id) {
+        if (id == null || id.trim().isEmpty()) {
+            return false;
+        }
+        
+        Optional<User> user = userRepository.findById(id);
+        if (user.isPresent()) {
+            userRepository.deleteById(id);
+            return true;
+        }
+        return false;
     }
 }
